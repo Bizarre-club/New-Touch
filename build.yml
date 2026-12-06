@@ -1,0 +1,697 @@
+name: build-apk
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Criar os arquivos do app
+        run: |
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = 'NewTouch'
+          include ':app'
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.2' apply false
+          }
+          EOF
+          mkdir -p app
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.ksnexus.newtouch'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.ksnexus.newtouch'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_1_8
+                  targetCompatibility JavaVersion.VERSION_1_8
+              }
+          }
+          EOF
+          mkdir -p app/src/main
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:allowBackup="false"
+                  android:label="@string/app_name">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".TouchService"
+                      android:exported="true"
+                      android:label="@string/app_name"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/accessibility_service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+          mkdir -p app/src/main/res/xml
+          cat > app/src/main/res/xml/accessibility_service_config.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:notificationTimeout="200"
+              android:description="@string/service_description" />
+          EOF
+          mkdir -p app/src/main/res/values
+          cat > app/src/main/res/values/strings.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">KS New Touch</string>
+              <string name="service_description">Mostra um painel flutuante com a opção New touch, que gera deslizes enquanto você arrasta o dedo sem soltar a tela.</string>
+          </resources>
+          EOF
+          mkdir -p app/src/main/java/com/ksnexus/newtouch
+          cat > app/src/main/java/com/ksnexus/newtouch/MainActivity.java <<'EOF'
+          package com.ksnexus.newtouch;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              private TextView status;
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  int pad = (int) (20 * getResources().getDisplayMetrics().density);
+
+                  LinearLayout col = new LinearLayout(this);
+                  col.setOrientation(LinearLayout.VERTICAL);
+                  col.setPadding(pad, pad, pad, pad);
+
+                  TextView info = new TextView(this);
+                  info.setTextSize(16);
+                  info.setText("KS New Touch\n\n"
+                          + "1) Toque em \"Abrir Acessibilidade\", procure \"KS New Touch\" e ligue.\n"
+                          + "2) Se o Android bloquear (Android 13 ou mais novo), toque em \"Liberar configurações restritas\", "
+                          + "abra o menu de três pontos no canto da tela, escolha \"Permitir configurações restritas\" e repita o passo 1.\n"
+                          + "3) Aparece o ícone flutuante \"KS\". Toque nele, ligue \"New touch\" e abra o jogo.\n\n"
+                          + "Com a opção ligada, arraste o dedo sem soltar: a cada trecho percorrido o app gera um deslize novo.");
+                  col.addView(info);
+
+                  status = new TextView(this);
+                  status.setTextSize(16);
+                  status.setPadding(0, pad, 0, pad);
+                  col.addView(status);
+
+                  Button b1 = new Button(this);
+                  b1.setText("Abrir Acessibilidade");
+                  b1.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                      }
+                  });
+                  col.addView(b1);
+
+                  Button b2 = new Button(this);
+                  b2.setText("Liberar configurações restritas");
+                  b2.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                  Uri.parse("package:" + getPackageName()));
+                          startActivity(i);
+                      }
+                  });
+                  col.addView(b2);
+
+                  ScrollView sv = new ScrollView(this);
+                  sv.addView(col);
+                  setContentView(sv);
+              }
+
+              @Override
+              protected void onResume() {
+                  super.onResume();
+                  status.setText(isServiceEnabled() ? "Status: serviço LIGADO" : "Status: serviço DESLIGADO");
+              }
+
+              private boolean isServiceEnabled() {
+                  String enabled = Settings.Secure.getString(getContentResolver(),
+                          Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+                  if (enabled == null) return false;
+                  String full = getPackageName() + "/" + TouchService.class.getName();
+                  String shortName = getPackageName() + "/." + TouchService.class.getSimpleName();
+                  return enabled.contains(full) || enabled.contains(shortName);
+              }
+          }
+          EOF
+          mkdir -p app/src/main/java/com/ksnexus/newtouch
+          cat > app/src/main/java/com/ksnexus/newtouch/TouchService.java <<'EOF'
+          package com.ksnexus.newtouch;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.DisplayMetrics;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.widget.CompoundButton;
+          import android.widget.FrameLayout;
+          import android.widget.LinearLayout;
+          import android.widget.SeekBar;
+          import android.widget.Switch;
+          import android.widget.TextView;
+
+          /**
+           * New touch: com a opção ligada, uma camada transparente acompanha o dedo. Cada vez que o dedo percorre
+           * a distância configurada, o serviço gera um deslize curto naquela direção e reinicia a medição a partir
+           * da posição atual do dedo. Toques simples são repassados como toque.
+           */
+          public class TouchService extends AccessibilityService {
+
+              // Valores NÃO calibrados: dependem do jogo e do aparelho. Ajuste depois de testar.
+              private static final float SWIPE_LEN_DP = 120f;
+              private static final long SWIPE_MS = 60;
+              private static final long TAP_MS = 40;
+              private static final long START_DELAY_MS = 30;  // tempo para a camada virar "não tocável" antes do gesto
+              private static final float TAP_SLOP_DP = 10f;
+              private static final long TAP_MAX_MS = 300;
+
+              private static final String PREFS = "ksnexus_newtouch";
+              private static final String KEY_SENS = "sens";
+              private static final int DEFAULT_SENS = 25;
+
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final SwipeTracker tracker = new SwipeTracker();
+              private WindowManager wm;
+              private SharedPreferences prefs;
+              private float dp;
+              private Panel panel;
+              private CaptureView capture;
+              private WindowManager.LayoutParams captureLp;
+              private boolean busy;
+              private boolean hasPendingTap;
+              private float pendingX, pendingY;
+
+              static float thresholdDp(int progress) {
+                  return 15f + progress * 1.05f;
+              }
+
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  if (panel != null) return;
+                  wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
+                  prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+                  dp = getResources().getDisplayMetrics().density;
+                  tracker.setSlopPx(TAP_SLOP_DP * dp);
+                  int sens = prefs.getInt(KEY_SENS, DEFAULT_SENS);
+                  tracker.setThresholdPx(thresholdDp(sens) * dp);
+
+                  panel = new Panel(this, wm, sens, new Panel.Listener() {
+                      @Override public boolean onNewTouch(boolean on) { return setNewTouch(on); }
+                      @Override public void onSensitivity(int progress) {
+                          prefs.edit().putInt(KEY_SENS, progress).apply();
+                          tracker.setThresholdPx(thresholdDp(progress) * dp);
+                      }
+                  });
+                  panel.attach();
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) { }
+
+              @Override public void onInterrupt() { }
+
+              @Override
+              public boolean onUnbind(android.content.Intent intent) {
+                  cleanup();
+                  return super.onUnbind(intent);
+              }
+
+              @Override
+              public void onDestroy() {
+                  cleanup();
+                  super.onDestroy();
+              }
+
+              private void cleanup() {
+                  removeCapture();
+                  if (panel != null) {
+                      panel.detach();
+                      panel = null;
+                  }
+              }
+
+              // ---------- camada de captura ----------
+
+              private boolean setNewTouch(boolean on) {
+                  if (!on) {
+                      removeCapture();
+                      return true;
+                  }
+                  if (capture != null) return true;
+                  CaptureView v = new CaptureView(this);
+                  WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                          PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.START;
+                  try {
+                      wm.addView(v, lp);
+                  } catch (RuntimeException e) {
+                      return false;
+                  }
+                  capture = v;
+                  captureLp = lp;
+                  panel.bringToFront();  // o painel precisa ficar acima da camada para continuar tocável
+                  return true;
+              }
+
+              private void removeCapture() {
+                  if (capture != null) {
+                      try { wm.removeView(capture); } catch (RuntimeException ignored) { }
+                      capture = null;
+                      captureLp = null;
+                  }
+                  busy = false;
+                  hasPendingTap = false;
+                  tracker.cancel();
+              }
+
+              private void setCaptureTouchable(boolean touchable) {
+                  if (capture == null || captureLp == null) return;
+                  if (touchable) captureLp.flags &= ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  else captureLp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+                  try { wm.updateViewLayout(capture, captureLp); } catch (RuntimeException ignored) { }
+              }
+
+              private final class CaptureView extends View {
+                  CaptureView(Context c) { super(c); }
+
+                  @Override
+                  public boolean onTouchEvent(MotionEvent e) {
+                      handleTouch(e);
+                      return true;
+                  }
+              }
+
+              private void handleTouch(MotionEvent e) {
+                  float x = e.getRawX();
+                  float y = e.getRawY();
+                  switch (e.getActionMasked()) {
+                      case MotionEvent.ACTION_DOWN:
+                          tracker.down(x, y, e.getEventTime());
+                          break;
+                      case MotionEvent.ACTION_MOVE:
+                          if (busy) break;  // mantém a âncora; o próximo movimento decide
+                          int dir = tracker.move(x, y);
+                          if (dir != SwipeTracker.NONE) injectSwipe(dir, x, y);
+                          break;
+                      case MotionEvent.ACTION_UP:
+                          if (tracker.up(x, y, e.getEventTime())) {
+                              if (busy) {
+                                  hasPendingTap = true;
+                                  pendingX = x;
+                                  pendingY = y;
+                              } else {
+                                  injectTap(x, y);
+                              }
+                          }
+                          break;
+                      case MotionEvent.ACTION_CANCEL:
+                          tracker.cancel();
+                          break;
+                      default:
+                          break;
+                  }
+              }
+
+              // ---------- injeção de gestos ----------
+
+              private final AccessibilityService.GestureResultCallback callback =
+                      new AccessibilityService.GestureResultCallback() {
+                          @Override public void onCompleted(GestureDescription g) { finishInjection(); }
+                          @Override public void onCancelled(GestureDescription g) { finishInjection(); }
+                      };
+
+              private void finishInjection() {
+                  busy = false;
+                  setCaptureTouchable(true);
+                  if (hasPendingTap) {
+                      hasPendingTap = false;
+                      injectTap(pendingX, pendingY);
+                  }
+              }
+
+              private void inject(Path path, long durationMs) {
+                  GestureDescription.StrokeDescription stroke =
+                          new GestureDescription.StrokeDescription(path, START_DELAY_MS, durationMs);
+                  GestureDescription gesture = new GestureDescription.Builder().addStroke(stroke).build();
+                  busy = true;
+                  setCaptureTouchable(false);  // sem isso o gesto cairia na própria camada
+                  if (!dispatchGesture(gesture, callback, handler)) {
+                      busy = false;
+                      setCaptureTouchable(true);
+                  }
+              }
+
+              private void injectTap(float x, float y) {
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  Path p = new Path();
+                  p.moveTo(clamp(x, 1f, m.widthPixels - 1f), clamp(y, 1f, m.heightPixels - 1f));
+                  inject(p, TAP_MS);
+              }
+
+              private void injectSwipe(int dir, float x, float y) {
+                  DisplayMetrics m = getResources().getDisplayMetrics();
+                  float len = SWIPE_LEN_DP * dp;
+                  float w = m.widthPixels - 1f, h = m.heightPixels - 1f;
+                  float sx = x, sy = y, ex = x, ey = y;
+                  switch (dir) {
+                      case SwipeTracker.LEFT:  ex = x - len; break;
+                      case SwipeTracker.RIGHT: ex = x + len; break;
+                      case SwipeTracker.UP:    ey = y - len; break;
+                      default:                 ey = y + len; break;
+                  }
+                  // Se o fim sair da tela, desloca o início junto para manter o comprimento do deslize.
+                  if (ex < 1f) { sx += 1f - ex; ex = 1f; } else if (ex > w) { sx -= ex - w; ex = w; }
+                  if (ey < 1f) { sy += 1f - ey; ey = 1f; } else if (ey > h) { sy -= ey - h; ey = h; }
+                  Path p = new Path();
+                  p.moveTo(clamp(sx, 1f, w), clamp(sy, 1f, h));
+                  p.lineTo(ex, ey);
+                  inject(p, SWIPE_MS);
+              }
+
+              private static float clamp(float v, float lo, float hi) {
+                  return Math.max(lo, Math.min(hi, v));
+              }
+
+              // ---------- lógica pura: decide quando gerar deslize ----------
+
+              static final class SwipeTracker {
+                  static final int NONE = -1, LEFT = 0, RIGHT = 1, UP = 2, DOWN = 3;
+
+                  private float threshold = 100f, slop = 20f;
+                  private float startX, startY, anchorX, anchorY;
+                  private long startTime;
+                  private boolean active, emitted;
+
+                  void setThresholdPx(float v) { threshold = v; }
+                  void setSlopPx(float v) { slop = v; }
+
+                  private static boolean finite(float a, float b) {
+                      return !(Float.isNaN(a) || Float.isInfinite(a) || Float.isNaN(b) || Float.isInfinite(b));
+                  }
+
+                  void down(float x, float y, long t) {
+                      if (!finite(x, y)) { active = false; return; }
+                      startX = anchorX = x;
+                      startY = anchorY = y;
+                      startTime = t;
+                      active = true;
+                      emitted = false;
+                  }
+
+                  int move(float x, float y) {
+                      if (!active || !finite(x, y)) return NONE;
+                      float dx = x - anchorX, dy = y - anchorY;
+                      if (dx * dx + dy * dy < threshold * threshold) return NONE;
+                      anchorX = x;
+                      anchorY = y;
+                      emitted = true;
+                      if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? RIGHT : LEFT;
+                      return dy > 0 ? DOWN : UP;
+                  }
+
+                  /** true se o gesto inteiro foi um toque simples. */
+                  boolean up(float x, float y, long t) {
+                      boolean tap = active && !emitted && finite(x, y)
+                              && Math.hypot(x - startX, y - startY) <= slop
+                              && (t - startTime) <= TAP_MAX_MS;
+                      active = false;
+                      return tap;
+                  }
+
+                  void cancel() { active = false; }
+              }
+
+              // ---------- painel flutuante recolhível ----------
+
+              static final class Panel {
+                  interface Listener {
+                      boolean onNewTouch(boolean on);   // retorna false se não conseguiu ligar
+                      void onSensitivity(int progress);
+                  }
+
+                  private final WindowManager wm;
+                  private final float dp;
+                  private final FrameLayout root;
+                  private final TextView icon;
+                  private final LinearLayout box;
+                  private final Switch toggle;
+                  private final TextView sensLabel;
+                  private final WindowManager.LayoutParams lp;
+                  private boolean attached;
+                  private boolean reverting;
+
+                  Panel(Context ctx, WindowManager wm, int sens, final Listener listener) {
+                      this.wm = wm;
+                      this.dp = ctx.getResources().getDisplayMetrics().density;
+
+                      lp = new WindowManager.LayoutParams(
+                              ViewGroup.LayoutParams.WRAP_CONTENT,
+                              ViewGroup.LayoutParams.WRAP_CONTENT,
+                              WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                              PixelFormat.TRANSLUCENT);
+                      lp.gravity = Gravity.TOP | Gravity.START;
+                      lp.x = px(12);
+                      lp.y = px(120);
+
+                      root = new FrameLayout(ctx);
+
+                      icon = new TextView(ctx);
+                      icon.setText("KS");
+                      icon.setTextColor(Color.WHITE);
+                      icon.setTypeface(Typeface.DEFAULT_BOLD);
+                      icon.setGravity(Gravity.CENTER);
+                      icon.setBackground(shape(0xE6202020, true));
+                      root.addView(icon, new FrameLayout.LayoutParams(px(44), px(44)));
+
+                      box = new LinearLayout(ctx);
+                      box.setOrientation(LinearLayout.VERTICAL);
+                      box.setPadding(px(10), px(8), px(10), px(8));
+                      box.setBackground(shape(0xEE181818, false));
+                      box.setVisibility(View.GONE);
+
+                      LinearLayout header = new LinearLayout(ctx);
+                      header.setOrientation(LinearLayout.HORIZONTAL);
+                      header.setGravity(Gravity.CENTER_VERTICAL);
+                      TextView title = new TextView(ctx);
+                      title.setText("KS NEXUS");
+                      title.setTextColor(0xFF3DDC84);
+                      title.setTypeface(Typeface.DEFAULT_BOLD);
+                      header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                      TextView collapse = new TextView(ctx);
+                      collapse.setText("\u2014");
+                      collapse.setTextColor(Color.WHITE);
+                      collapse.setTextSize(20);
+                      collapse.setPadding(px(14), px(4), px(4), px(4));
+                      header.addView(collapse);
+                      box.addView(header);
+
+                      toggle = new Switch(ctx);
+                      toggle.setText("New touch");
+                      toggle.setTextColor(Color.WHITE);
+                      toggle.setPadding(0, px(8), 0, px(8));
+                      toggle.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                          @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                              if (reverting) return;
+                              if (!listener.onNewTouch(on)) {
+                                  reverting = true;
+                                  b.setChecked(!on);
+                                  reverting = false;
+                              }
+                          }
+                      });
+                      box.addView(toggle);
+
+                      sensLabel = new TextView(ctx);
+                      sensLabel.setTextColor(0xFFBBBBBB);
+                      sensLabel.setTextSize(11);
+                      sensLabel.setText(label(sens));
+                      box.addView(sensLabel);
+
+                      SeekBar bar = new SeekBar(ctx);
+                      bar.setMax(100);
+                      bar.setProgress(sens);
+                      bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                          @Override public void onProgressChanged(SeekBar s, int progress, boolean fromUser) {
+                              sensLabel.setText(label(progress));
+                              if (fromUser) listener.onSensitivity(progress);
+                          }
+                          @Override public void onStartTrackingTouch(SeekBar s) { }
+                          @Override public void onStopTrackingTouch(SeekBar s) { }
+                      });
+                      box.addView(bar);
+
+                      root.addView(box, new FrameLayout.LayoutParams(px(210), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+                      makeDraggable(icon, true);
+                      makeDraggable(header, false);
+                      collapse.setOnClickListener(new View.OnClickListener() {
+                          @Override public void onClick(View v) { setExpanded(false); }
+                      });
+                  }
+
+                  private String label(int progress) {
+                      return "Distância do dedo: " + (int) thresholdDp(progress) + " dp (menor = mais sensível)";
+                  }
+
+                  private int px(int v) { return (int) (v * dp + 0.5f); }
+
+                  private GradientDrawable shape(int color, boolean oval) {
+                      GradientDrawable g = new GradientDrawable();
+                      g.setShape(oval ? GradientDrawable.OVAL : GradientDrawable.RECTANGLE);
+                      g.setColor(color);
+                      if (!oval) g.setCornerRadius(10 * dp);
+                      g.setStroke(px(1), 0xFF3DDC84);
+                      return g;
+                  }
+
+                  private void setExpanded(boolean on) {
+                      box.setVisibility(on ? View.VISIBLE : View.GONE);
+                      icon.setVisibility(on ? View.GONE : View.VISIBLE);
+                      if (attached) {
+                          try { wm.updateViewLayout(root, lp); } catch (RuntimeException ignored) { }
+                      }
+                  }
+
+                  void attach() {
+                      if (attached) return;
+                      wm.addView(root, lp);
+                      attached = true;
+                  }
+
+                  void detach() {
+                      if (!attached) return;
+                      try { wm.removeView(root); } catch (RuntimeException ignored) { }
+                      attached = false;
+                  }
+
+                  void bringToFront() {
+                      detach();
+                      attach();
+                  }
+
+                  private void makeDraggable(View handle, final boolean clickExpands) {
+                      handle.setOnTouchListener(new View.OnTouchListener() {
+                          float downX, downY;
+                          int startX, startY;
+                          boolean moved;
+
+                          @Override public boolean onTouch(View v, MotionEvent e) {
+                              switch (e.getActionMasked()) {
+                                  case MotionEvent.ACTION_DOWN:
+                                      downX = e.getRawX(); downY = e.getRawY();
+                                      startX = lp.x; startY = lp.y;
+                                      moved = false;
+                                      return true;
+                                  case MotionEvent.ACTION_MOVE: {
+                                      float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                                      if (!moved && Math.hypot(dx, dy) > 8 * dp) moved = true;
+                                      if (moved && attached) {
+                                          lp.x = Math.max(0, (int) (startX + dx));
+                                          lp.y = Math.max(0, (int) (startY + dy));
+                                          try { wm.updateViewLayout(root, lp); } catch (RuntimeException ignored) { }
+                                      }
+                                      return true;
+                                  }
+                                  case MotionEvent.ACTION_UP:
+                                      if (!moved && clickExpands) setExpanded(true);
+                                      return true;
+                                  default:
+                                      return false;
+                              }
+                          }
+                      });
+                  }
+              }
+          }
+          EOF
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.5'
+      - name: Aceitar licencas do SDK
+        run: yes | sdkmanager --licenses > /dev/null || true
+      - name: Compilar
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NewTouch-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
